@@ -1,7 +1,9 @@
 sample.json
 .env
+.DS_Store
+__pycache__/
+*.pyc
 
-# Scraped data - large files, don't commit raw data
-data/raw_pdfs/
+# Scraped raw data - keep small sample structured jsons and raw_pdfs committed or ignored as needed
 data/cases/*.txt
 data/cases/*.json
