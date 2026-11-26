@@ -1,0 +1,7 @@
+sample.json
+.env
+
+# Scraped data - large files, don't commit raw data
+data/raw_pdfs/
+data/cases/*.txt
+data/cases/*.json
