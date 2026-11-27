@@ -4,6 +4,9 @@ sample.json
 __pycache__/
 *.pyc
 
-# Scraped raw data - keep small sample structured jsons and raw_pdfs committed or ignored as needed
+# Scraped raw case text files
 data/cases/*.txt
 data/cases/*.json
+
+# Large official PDF volumes (keep locally in data/raw_pdfs/)
+data/raw_pdfs/*.pdf
