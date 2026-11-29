@@ -1,8 +1,8 @@
 # AI Collaboration & Verification Report
 
 **Project:** Nepal Supreme Court Legal RAG System  
-**Document Purpose:** Verification of AI-Assisted Engineering, Token & Cost Optimization, "Where the AI Was Wrong" Audit Log, and Boundary Division Between Deterministic Systems vs. LLMs.  
-**Version:** 1.0 (Committed to Git for Rubric Verification)
+**Document Purpose:** Verification of AI-Assisted Engineering, Token & Cost Optimization, "Where the AI Was Wrong" Audit Log, and Standard Verification Test Payloads.  
+**Version:** 2.0 (Committed to Git for Rubric Verification)
 
 ---
 
@@ -42,18 +42,15 @@ To ensure the ingestion and search pipelines run reliably within Gemini Free Tie
 
 ## 3. "Where the AI Was Wrong" Audit Log (Verifiable in Git History)
 
-Throughout development, the AI assistant made several engineering mistakes, assumptions, or incompatibilities. Below is the transparent audit log of these errors, how they were detected, and the verifiable engineering corrections committed to Git.
+Throughout development, the AI assistant made several engineering mistakes, assumptions, or incompatibilities. Below is the transparent audit log of these errors, how they were detected, and the verifiable engineering corrections committed to Git:
 
 ### Case 1: Deprecated / Incompatible Gemini Embedding Model
-- **What the AI Did Wrong:**
+- **File & Line:** `rag/vector_store.py` (Line 18, Line 58)
+- **What the Model Produced:**
   The AI configured `models/text-embedding-004` as the default Gemini embedding model without verifying project-level endpoint availability for the `v1beta` API.
 - **How It Manifested:**
   The API returned a 404 runtime error:
-  ```json
-  {
-    "detail": "Search pipeline error: 404 models/text-embedding-004 is not found for API version v1beta, or is not supported for embedContent."
-  }
-  ```
+  `Search pipeline error: 404 models/text-embedding-004 is not found for API version v1beta, or is not supported for embedContent.`
 - **Detection & Debugging:**
   Ran a live model introspection script querying `genai.list_models()` on the configured API key. Discovered that the active Gemini endpoint supports `models/gemini-embedding-001` (3072 dimensions) and `models/gemini-embedding-2`.
 - **The Verifiable Fix (Commit `15f1527`):**
@@ -64,11 +61,12 @@ Throughout development, the AI assistant made several engineering mistakes, assu
 ---
 
 ### Case 2: Free-Tier Rate-Limit Burst Failure (429 Resource Exhausted)
-- **What the AI Did Wrong:**
+- **File & Line:** `rag/vector_store.py` (Lines 75–98)
+- **What the Model Produced:**
   The AI's initial batch-embedding loop iterated through chunks with a small sleep delay and lacked backoff recovery when encountering quota limits.
 - **How It Manifested:**
   On chunk 25 of 33, Google's API returned:
-  > `google.api_core.exceptions.ResourceExhausted: 429 ... Quota exceeded for metric: generativelanguage.googleapis.com/embed_content_free_tier_tokens, limit: 30000`
+  `google.api_core.exceptions.ResourceExhausted: 429 ... Quota exceeded for metric: generativelanguage.googleapis.com/embed_content_free_tier_tokens, limit: 30000`
 - **The Verifiable Fix (Commit `15f1527`):**
   - Added an exponential backoff retry loop in `LegalVectorStore.get_embedding()`:
     ```python
@@ -85,11 +83,12 @@ Throughout development, the AI assistant made several engineering mistakes, assu
 ---
 
 ### Case 3: Starlette / FastAPI Incompatibility Crash
-- **What the AI Did Wrong:**
+- **File & Line:** `requirements.txt` (Line 9–10) & `api/main.py`
+- **What the Model Produced:**
   During initial environment setup, the AI installed unpinned dependencies (`fastapi` and latest `starlette>=0.49.1`).
 - **How It Manifested:**
   FastAPI application crashed on import with:
-  > `TypeError: Router.__init__() got an unexpected keyword argument 'on_startup'`
+  `TypeError: Router.__init__() got an unexpected keyword argument 'on_startup'`
 - **The Verifiable Fix (Commit `5090848`):**
   - Identified that Starlette 0.40+ removed legacy startup hooks expected by FastAPI 0.115.
   - Pinned `starlette==0.38.6` in `requirements.txt`.
@@ -97,60 +96,81 @@ Throughout development, the AI assistant made several engineering mistakes, assu
 ---
 
 ### Case 4: Missing Case Type NoneType Iteration
-- **What the AI Did Wrong:**
-  In `ingest/quality_validator.py`, the AI wrote:
-  ```python
-  if "रिट" in meta.get("case_type"):
-  ```
+- **File & Line:** `ingest/quality_validator.py` (Line 62)
+- **What the Model Produced:**
+  In `ingest/quality_validator.py`, the AI wrote `if "रिट" in meta.get("case_type"):`
 - **How It Manifested:**
   When a court document lacked an explicit case type, `meta.get("case_type")` was `None`, causing:
-  > `TypeError: argument of type 'NoneType' is not iterable`
+  `TypeError: argument of type 'NoneType' is not iterable`
 - **The Verifiable Fix:**
   Guarded with `case_type = meta.get("case_type") or ""` before membership checks.
 
 ---
 
-## 4. Prompt Templates & Agent Configuration
+## 4. Verification Test Payloads Suite
 
-The structured extraction prompt used in `ingest/extractor.py` enforces deterministic JSON output with zero markdown formatting or conversational filler:
+Below are standard test cases used to evaluate and benchmark the system via `POST /api/v1/verdicts/search`:
 
-```python
-EXTRACTION_PROMPT = """
-You are a specialized legal document parser for the Supreme Court of Nepal.
-Analyze the following judgment text extracted from Nepal Kanoon Patrika (NKP).
-Extract the structured metadata strictly conforming to the JSON schema below.
-
-JSON SCHEMA:
+### Test Case 1: Formal Legal Concept Search (Interim Orders)
+```json
 {
-  "case_metadata": {
-    "case_name": "Full title (e.g. वादी वि. प्रतिवादी)",
-    "case_number": "Standard case number (e.g. ०८१-WO-००१२)",
-    "decision_number": "निर्णय नं. / फैसला नं. (numeric string)",
-    "decision_date_bs": "YYYY/MM/DD in Bikram Sambat",
-    "bench_type": "इजलास (e.g. संयुक्त इजलास / पूर्ण इजलास)",
-    "judges": ["List of presiding judge names in Devanagari"]
+  "query": "अन्तरिम आदेश जारी हुने आधार र शर्तहरू के के हुन्?",
+  "top_k": 3,
+  "filters": {
+    "section_type": "HOLDING"
   },
-  "litigants": {
-    "plaintiffs": ["Names of petitioners / वादी / निवेदक"],
-    "defendants": ["Names of respondents / प्रतिवादी / विपक्षी"]
-  },
-  "facts_summary": "Concise summary of facts (तथ्य)",
-  "holding_summary": "Legal rationale, precedent, and final order (ठहरका आधार)",
-  "cited_statutes": ["List of Acts / Rules cited (e.g. मुलुकी देवानी संहिता, २०७४)"]
+  "use_hybrid": true
 }
-
-STRICT CONSTRAINTS:
-1. Output ONLY valid, parsable JSON. No backticks, no explanations.
-2. If a field cannot be determined with certainty, set it to null.
-3. Dates MUST be in Bikram Sambat (B.S.). Do NOT convert to Gregorian.
-"""
 ```
+**Verification Criterion:** Successfully maps to interim order criteria (*सुविधाको सन्तुलन, अपूरणीय क्षति*) and ranks binding holding paragraphs at the top.
 
 ---
 
-## 5. Verification Checklist & Audit Summary
+### Test Case 2: Layperson / Vague Query Resolution (Property Dispute)
+```json
+{
+  "query": "सम्पत्ति अंश कसरी पाउने र भागबण्डा कसरी हुन्छ?",
+  "top_k": 3,
+  "use_hybrid": true
+}
+```
+**Verification Criterion:** `QueryExpander` maps informal phrasing to *मुलुकी देवानी संहिता, २०७४ को परिच्छेद १० (अंशबण्डा सम्बन्धी व्यवस्था)* and returns relevant precedent paragraphs.
 
-- [x] **Agent Configurations Committed to Git:** All prompts, validators, and indexing scripts are tracked under version control.
-- [x] **"Where AI Was Wrong" Audit Log:** Documented 5 concrete failure modes with verifiable code diffs and commit hashes.
-- [x] **Cost & Token Awareness:** Cropped PDF windowing, rate-limit throttling, exponential backoff, and local disk-backed vector caching.
-- [x] **Deterministic Boundaries Respected:** 100% rule-based execution for Preeti transliteration, B.S. calendar limits, case numbers, and paragraph chunk boundaries.
+---
+
+### Test Case 3: Metadata-Filtered Search (B.S. Year & Bench Constraint)
+```json
+{
+  "query": "बढुवा बदर र रिक्त पदपूर्ति सम्बन्धी विवाद",
+  "top_k": 5,
+  "filters": {
+    "year_bs": "2082",
+    "bench_type": "पूर्ण इजलास"
+  },
+  "use_hybrid": true
+}
+```
+**Verification Criterion:** Results strictly filter to cases from year 2082 B.S. decided by a Full Bench (*पूर्ण इजलास*).
+
+---
+
+### Test Case 4: Alphanumeric Exact Identifier Match (BM25 Lexical Dominance)
+```json
+{
+  "query": "०८१-WF-००१२",
+  "top_k": 1,
+  "use_hybrid": true
+}
+```
+**Verification Criterion:** BM25 keyword score places case `०८१-WF-००१२` at Rank 1, demonstrating RRF fusion prevents pure dense embedding semantic drift.
+
+---
+
+### Test Case 5: Negative Edge-Case Handling (Empty Query)
+```json
+{
+  "query": "   ",
+  "top_k": 3
+}
+```
+**Verification Criterion:** FastAPI validates payload and immediately returns HTTP 400 with detail: `"Query cannot be empty."`
