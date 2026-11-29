@@ -1,16 +1,20 @@
 """
-Phase 2 Quality Gatekeeper Pipeline
-====================================
+Phase 2 Quality Gatekeeper Pipeline (Integrated with Tiered Remediation & Error Logger)
+========================================================================================
 Orchestrates:
 1. Ingestion of target PDFs from the audit CSV.
 2. OCR & text extraction.
 3. Hybrid structure parsing (Regex + LLM).
-4. Automated Quality Inspection & Error Detection (Phase 2).
-5. Self-Healing Auto-Remediation (Phase 2).
-6. Routing:
+4. Automated Quality Inspection & Error Detection.
+5. Tiered Remediation Pipeline:
+   - Tier 1: Deterministic Heuristic & Secondary OCR Repair
+   - Tier 2: Refactored Extractive Recovery
+   - Tier 3: Human-in-the-Loop (HITL) Review Queue Generation
+6. Structured Error Logging -> data/audit_logs/ingestion_error_log.json
+7. Routing:
    - Passing/Remediated cases -> data/structured_cases/
    - Unresolved critical errors -> data/quarantined_cases/
-7. Observability Logging & Dashboard generation (data/audit_logs/).
+8. Observability Logging & Dashboard generation (data/audit_logs/).
 
 Usage:
     python ingest/gatekeeper.py --count 2
@@ -28,7 +32,8 @@ sys.path.insert(0, str(BASE_DIR))
 from ingest.process_audit_pdfs import load_audit_csv_records, download_pdf, extract_first_case_from_pdf, CSV_PATH, RAW_PDFS_DIR
 from ingest.extractor import ResilientLegalExtractor
 from ingest.quality_validator import QualityValidator
-from ingest.remediation_engine import AutoRemediationEngine
+from ingest.remediation_pipeline import TieredRemediationPipeline
+from ingest.error_logger import IngestionErrorLogManager
 from ingest.observability import ObservabilityLogger
 from ingest.schema import CaseDocument, CaseMetadata, Litigants, LegalContent, SourceTracking
 
@@ -45,7 +50,7 @@ def run_quality_gatekeeper(count: int = 2):
     QUARANTINE_DIR.mkdir(parents=True, exist_ok=True)
 
     print("=" * 80)
-    print("  PHASE 2: LEGAL INGESTION QUALITY GATEKEEPER & OBSERVABILITY FRAMEWORK")
+    print("  PHASE 2: LEGAL INGESTION QUALITY GATEKEEPER & TIERED REMEDIATION")
     print(f"  Target: Process {count} official NKP documents with full automated audit")
     print("=" * 80)
 
@@ -58,10 +63,11 @@ def run_quality_gatekeeper(count: int = 2):
 
     extractor = ResilientLegalExtractor(api_key=api_key)
     validator = QualityValidator()
-    remediator = AutoRemediationEngine()
+    tiered_remediator = TieredRemediationPipeline()
+    error_logger = IngestionErrorLogManager()
     logger = ObservabilityLogger()
 
-    summary_results = []
+    all_cycle_errors = []
 
     for idx, rec in enumerate(selected, 1):
         file_id = rec["file_id"]
@@ -90,17 +96,24 @@ def run_quality_gatekeeper(count: int = 2):
         # Step 4: Automated Quality Validation & Error Detection
         print("  -> Running Automated Quality Inspection...")
         violations = validator.inspect(extracted_dict, raw_text=raw_case_text)
-        print(f"     Found {len(violations)} issue(s).")
+        print(f"     Found {len(violations)} quality issue(s).")
         for v in violations:
             print(f"     • [{v.severity.value}] {v.error_code.value}: {v.message}")
 
-        # Step 5: Self-Healing Auto-Remediation
+        # Step 5: Tiered Remediation Pipeline & Error Logging
         remediation_notes = []
         if violations:
-            print("  -> Executing Self-Healing Auto-Remediation Engine...")
-            extracted_dict, remediation_notes = remediator.remediate(
-                extracted_dict, raw_text=raw_case_text, violations=violations
+            print("  -> Executing Tiered Remediation Pipeline (Tier 1 -> Tier 2 -> Tier 3)...")
+            extracted_dict, error_entries, hitl_ticket = tiered_remediator.process_and_remediate(
+                doc_data=extracted_dict,
+                raw_text=raw_case_text,
+                violations=violations,
+                doc_id=doc_id,
+                source_url=working_url,
+                pdf_path=str(pdf_path)
             )
+            all_cycle_errors.extend(error_entries)
+            remediation_notes = [e.remediation_action_taken for e in error_entries if e.remediation_action_taken]
             for note in remediation_notes:
                 print(f"     ✓ {note}")
 
@@ -134,12 +147,16 @@ def run_quality_gatekeeper(count: int = 2):
         with open(dest_file, "w", encoding="utf-8") as f:
             f.write(case_doc.model_dump_json(indent=2))
 
-        summary_results.append(report)
+    # Persist all error records into ingestion_error_log.json
+    if all_cycle_errors:
+        print("\n  -> Persisting error records to ingestion_error_log.json...")
+        error_logger.record_errors(all_cycle_errors)
 
     print("\n" + "=" * 80)
-    print("🏁 Phase 2 Quality Gatekeeper Execution Complete!")
+    print("🏁 Phase 2 Execution Complete!")
+    print(f"   Structured Error Log:    data/audit_logs/ingestion_error_log.json")
     print(f"   Observability Dashboard: data/audit_logs/QUALITY_DASHBOARD.md")
-    print(f"   Audit Reports Ledger:   data/audit_logs/ingestion_quality_reports.jsonl")
+    print(f"   Audit Reports Ledger:    data/audit_logs/ingestion_quality_reports.jsonl")
     print("=" * 80)
 
 
