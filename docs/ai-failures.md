@@ -73,3 +73,15 @@
 - **The Fix Applied:**
   Replaced all standard datetime libraries with a dedicated Bikram Sambat boundary validator (`validate_bs_date()`):
   $$\text{Year} \in [2010, 2090], \quad \text{Month} \in [1, 12], \quad \text{Day} \in [1, 32]$$
+
+---
+
+### Entry 6: Single-Token Substring Bleed in Query Expander
+- **File & Line:** `rag/query_expander.py` (Lines 60–66)
+- **What the Model Produced:**
+  The AI's token-matching loop used `any(word in clean_q for word in trigger.split())` for multi-word trigger phrases.
+- **How It Was Detected:**
+  When testing the civil service query `"बढुवा बदर र रिक्त पदपूर्ति सम्बन्धी विवाद"`, the word `"सम्बन्धी"` matched the split token of `"सम्बन्ध विच्छेद"` (divorce). As a result, the query expander erroneously enriched a government promotion dispute with divorce concepts (`लोग्ने स्वास्नीको महल`, `सम्बन्धविच्छेद`).
+- **The Fix Applied (Git Commit `f66035d`):**
+  - Restricted trigger matching to exact full phrase containment (`if trigger in clean_q`) to prevent single-token false positives.
+  - Added dedicated trigger categories for civil service and promotion disputes (`बढुवा_पदपूर्ति`), properly mapping to *निजामती सेवा ऐन, २०४९*, *दफा ७क. पदपूर्ति*, and *लोक सेवा आयोग*.

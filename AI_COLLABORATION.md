@@ -107,6 +107,18 @@ Throughout development, the AI assistant made several engineering mistakes, assu
 
 ---
 
+### Case 5: Single-Token Substring Bleed in Query Expander
+- **File & Line:** `rag/query_expander.py` (Lines 60–66)
+- **What the Model Produced:**
+  The AI wrote `any(word in clean_q for word in trigger.split())` to match colloquial triggers.
+- **How It Was Detected:**
+  When searching for public service promotion disputes (`"बढुवा बदर र रिक्त पदपूर्ति सम्बन्धी विवाद"`), the substring `"सम्बन्धी"` falsely triggered `"सम्बन्ध विच्छेद"` (divorce), erroneously polluting the enriched query with family law terms (`लोग्ने स्वास्नीको महल`, `सम्बन्धविच्छेद`).
+- **The Verifiable Fix (Commit `f66035d`):**
+  - Restricted trigger matching to exact phrase containment (`if trigger in clean_q`).
+  - Added dedicated domain concepts for civil service and promotion disputes (`बढुवा_पदपूर्ति` $\to$ *निजामती सेवा ऐन, २०४९*, *दफा ७क. पदपूर्ति*, *लोक सेवा आयोग*).
+
+---
+
 ## 4. Verification Test Payloads Suite
 
 Below are standard test cases used to evaluate and benchmark the system via `POST /api/v1/verdicts/search`:
