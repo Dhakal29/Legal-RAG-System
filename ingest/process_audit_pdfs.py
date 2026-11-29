@@ -45,6 +45,8 @@ def load_audit_csv_records(csv_path: Path) -> list:
         for row in reader:
             if row.get("supremecourt_status") == "200" and row.get("working_url"):
                 records.append(row)
+    # print(f"[info] Loaded {len(records)} valid records from audit CSV: {csv_path.name}")
+    # print("Record preview",records[:2])
     return records
 
 
@@ -69,6 +71,7 @@ def extract_first_case_from_pdf(pdf_path: Path, start_page: int = 12, max_pages:
     Extracts text for the leading case from an NKP journal volume PDF.
     Applies font artifact and OCR noise cleaning.
     """
+    print(f"\n\n\n\n\n  [extract] Reading PDF: {pdf_path.name} (pages {start_page + 1} to {start_page + max_pages})...")
     reader = pypdf.PdfReader(str(pdf_path))
     total_pages = len(reader.pages)
     extracted = []
@@ -80,6 +83,7 @@ def extract_first_case_from_pdf(pdf_path: Path, start_page: int = 12, max_pages:
         extracted.append(cleaned_page)
 
     full_text = "\n\n".join(extracted)
+    # print(f" \n\n\n****\n\n\n ✓ Extracted {len(full_text):,} characters of cleaned text from PDF.\n\n\n****\n\n{full_text}")
     return full_text
 
 
@@ -114,7 +118,7 @@ def process_audit_pdfs(count: int = 2):
         part = rec.get("part", "")
         issue = rec.get("issue", "")
 
-        print(f"\n[{idx}/{count}] Processing File ID {file_id} (नेकाप {year_bs} {month_np}, भाग {part}, अंक {issue})...")
+        print(f"\n\n\n[{idx}/{count}] Processing File ID {file_id} (नेकाप {year_bs} {month_np}, भाग {part}, अंक {issue})...")
 
         # 1. Download official PDF
         pdf_filename = f"{file_id}.pdf"

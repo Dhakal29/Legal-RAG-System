@@ -1,0 +1,17 @@
+version: '3.8'
+
+services:
+  legal-rag-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: legal-rag-api
+    ports:
+      - "8000:8000"
+    environment:
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - PYTHONUNBUFFERED=1
+    volumes:
+      # Mount data directory for persistent case data and vector store
+      - ./data:/app/data
+    restart: unless-stopped

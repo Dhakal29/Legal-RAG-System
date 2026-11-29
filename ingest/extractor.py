@@ -43,7 +43,7 @@ class ResilientLegalExtractor:
                 self.client = genai.GenerativeModel(
                     model_name=self.model_name,
                     generation_config={
-                        "temperature": 0.1,
+                        "temperature": 0.5,
                         "top_p": 0.95,
                     }
                 )

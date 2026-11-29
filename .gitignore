@@ -3,6 +3,9 @@ sample.json
 .DS_Store
 __pycache__/
 *.pyc
+# Virtual environment
+.venv/
+venv/
 
 # Scraped raw case text files
 data/cases/*.txt
