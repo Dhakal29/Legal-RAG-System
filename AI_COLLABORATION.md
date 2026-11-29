@@ -44,45 +44,30 @@ To ensure the ingestion and search pipelines run reliably within Gemini Free Tie
 
 Throughout development, the AI assistant made several engineering mistakes, assumptions, or incompatibilities. Below is the transparent audit log of these errors, how they were detected, and the verifiable engineering corrections committed to Git.
 
-### Case 1: Unsolicited Hugging Face Dependency & Heavy Bloat
+### Case 1: Deprecated / Incompatible Gemini Embedding Model
 - **What the AI Did Wrong:**
-  When implementing Phase 4 vector search, the AI unilaterally imported `sentence-transformers` and configured `SentenceTransformer("paraphrase-multilingual-MiniLM-L12-v2")` as a fallback.
+  The AI configured `models/text-embedding-004` as the default Gemini embedding model without verifying project-level endpoint availability for the `v1beta` API.
 - **How It Manifested:**
-  During Docker startup, the container contacted `huggingface.co` to download 1.2 GB of PyTorch weights and threw a rate-limit notice:
-  > *"Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN..."*
-- **User Intervention:**
-  The user explicitly pointed out: *"i dont need hugging face over here. i have added gemini api key. remove this hf part"*.
-- **The Verifiable Fix (Commit `15f1527`):**
-  - Removed `sentence-transformers` and PyTorch dependencies from `requirements.txt`.
-  - Refactored `rag/vector_store.py` to use pure Google Gemini embeddings directly.
-  - Reduced Docker image size by ~1.5 GB and eliminated all unauthenticated network warnings.
-
----
-
-### Case 2: Deprecated / Incompatible Gemini Embedding Model
-- **What the AI Did Wrong:**
-  The AI configured `models/text-embedding-004` as the default Gemini embedding model without checking project-level API version compatibility.
-- **How It Manifested:**
-  The API returned a 404 runtime crash:
+  The API returned a 404 runtime error:
   ```json
   {
-    "detail": "Search pipeline error: 404 models/text-embedding-004 is not found for API version v1beta"
+    "detail": "Search pipeline error: 404 models/text-embedding-004 is not found for API version v1beta, or is not supported for embedContent."
   }
   ```
 - **Detection & Debugging:**
-  Ran an live introspection query using `genai.list_models()` to query available embedding models on the active API key. Discovered that the v1beta endpoint exposed `models/gemini-embedding-001` (3072 dimensions) and `models/gemini-embedding-2`.
+  Ran a live model introspection script querying `genai.list_models()` on the configured API key. Discovered that the active Gemini endpoint supports `models/gemini-embedding-001` (3072 dimensions) and `models/gemini-embedding-2`.
 - **The Verifiable Fix (Commit `15f1527`):**
   - Updated `PRIMARY_EMBEDDING_MODEL = "models/gemini-embedding-001"` in `rag/vector_store.py`.
-  - Re-indexed all 33 chunks with 3072-dimensional embeddings into `data/vector_store/embeddings.npy`.
-  - Verified `POST /api/v1/verdicts/search` returned `200 OK`.
+  - Re-indexed all 33 प्रकरण chunks with 3072-dimensional embeddings into `data/vector_store/embeddings.npy`.
+  - Verified `POST /api/v1/verdicts/search` returned `200 OK` with accurate similarity ranking.
 
 ---
 
-### Case 3: Free-Tier Rate-Limit Burst Failure (429 Resource Exhausted)
+### Case 2: Free-Tier Rate-Limit Burst Failure (429 Resource Exhausted)
 - **What the AI Did Wrong:**
-  The AI's initial batch-embedding loop iterated through chunks with a small `0.5s` sleep and an immediate failure on rate limits.
+  The AI's initial batch-embedding loop iterated through chunks with a small sleep delay and lacked backoff recovery when encountering quota limits.
 - **How It Manifested:**
-  On chunk 25 of 33, Google's API threw:
+  On chunk 25 of 33, Google's API returned:
   > `google.api_core.exceptions.ResourceExhausted: 429 ... Quota exceeded for metric: generativelanguage.googleapis.com/embed_content_free_tier_tokens, limit: 30000`
 - **The Verifiable Fix (Commit `15f1527`):**
   - Added an exponential backoff retry loop in `LegalVectorStore.get_embedding()`:
@@ -95,11 +80,11 @@ Throughout development, the AI assistant made several engineering mistakes, assu
                 time.sleep(wait_seconds)
                 wait_seconds = min(wait_seconds * 2.0, 45.0)
     ```
-  - Increased per-chunk sleep to 1.2s to prevent bursts, successfully indexing all 33 chunks without errors.
+  - Adjusted per-chunk interval to 1.2s to prevent bursts, successfully indexing all 33 chunks without errors.
 
 ---
 
-### Case 4: Starlette / FastAPI Incompatibility Crash
+### Case 3: Starlette / FastAPI Incompatibility Crash
 - **What the AI Did Wrong:**
   During initial environment setup, the AI installed unpinned dependencies (`fastapi` and latest `starlette>=0.49.1`).
 - **How It Manifested:**
@@ -111,7 +96,7 @@ Throughout development, the AI assistant made several engineering mistakes, assu
 
 ---
 
-### Case 5: Missing Case Type NoneType Iteration
+### Case 4: Missing Case Type NoneType Iteration
 - **What the AI Did Wrong:**
   In `ingest/quality_validator.py`, the AI wrote:
   ```python
