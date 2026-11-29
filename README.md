@@ -33,7 +33,7 @@ flowchart TD
 
     subgraph Phase4["Phase 4: Hybrid Indexing & Retrieval API"]
         M --> N["BM25 Keyword Index"]
-        M --> O["Dense Vector Embeddings\n(Gemini text-embedding-004 / Multilingual MiniLM)"]
+        M --> O["Dense Vector Embeddings\n(Google Gemini gemini-embedding-001)"]
         
         P["User Query (Layperson / Legal)"] --> Q["Query Expander\n(Implicit concepts to formal statutory terminology)"]
         Q --> N
@@ -169,7 +169,7 @@ Returns system health, total indexed chunks, and active embedding backend.
 
 ### Using Docker Compose (Recommended)
 ```bash
-# Set your optional Gemini API key (defaults to local multilingual embeddings if omitted)
+# Set your Gemini API key
 export GEMINI_API_KEY="your-gemini-api-key"
 
 # Build and start container
