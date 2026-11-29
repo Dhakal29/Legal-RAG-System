@@ -26,8 +26,13 @@ LEGAL_CONCEPT_MAP: Dict[str, Dict[str, Any]] = {
         "technical_terms": ["अंश चलन", "अंशबण्डाको महल", "अंशिया", "तायदाती फाँटवारी", "मुलुकी देवानी संहिता"],
         "expanded_keywords": "अंश चलन अंशबण्डा अंशियार मानाचामल तायदाती फाँटवारी सौता तर्फ"
     },
+    "बढुवा_पदपूर्ति": {
+        "triggers": ["बढुवा", "रिक्त पदपूर्ति", "पदपूर्ति", "लोक सेवा", "विज्ञापन बदर", "निजामती सेवा"],
+        "technical_terms": ["निजामती सेवा ऐन, २०४९", "दफा ७क. पदपूर्ति", "आन्तरिक प्रतियोगिता", "ज्येष्ठता र कार्यसम्पादन", "कार्यक्षमताको मूल्याङ्कन"],
+        "expanded_keywords": "निजामती सेवा ऐन २०४९ दफा ७ दफा ७क रिक्त पदपूर्ति आन्तरिक प्रतियोगिता बढुवा लोक सेवा आयोग"
+    },
     "सम्बन्धविच्छेद": {
-        "triggers": ["सम्बन्ध विच्छेद", "डिभोर्स", "पारपाचुके", "सँगै बस्न नसक्ने", "अलग बस्न"],
+        "triggers": ["सम्बन्धविच्छेद", "सम्बन्ध विच्छेद", "डिभोर्स", "पारपाचुके", "लोग्ने स्वास्नी"],
         "technical_terms": ["सम्बन्धविच्छेद", "खानलाउन नदिएको", "मानाचामल", "लोग्ने स्वास्नीको महल"],
         "expanded_keywords": "सम्बन्धविच्छेद मानाचामल अंश चलन मुलुकी देवानी संहिता दफा ९५"
     },
@@ -59,7 +64,8 @@ class ImplicitQueryResolver:
 
         for category, data in LEGAL_CONCEPT_MAP.items():
             for trigger in data["triggers"]:
-                if trigger in clean_q or any(word in clean_q for word in trigger.split()):
+                # Match full trigger phrase or exact multi-word match, avoiding single common word false-positives
+                if trigger in clean_q:
                     matched_concepts.extend(data["technical_terms"])
                     expanded_tokens.append(data["expanded_keywords"])
                     break
