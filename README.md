@@ -77,6 +77,8 @@ LegalRAGsystem/
 ├── docker-compose.yml              # Multi-container / volume-mounted service configuration
 ├── .dockerignore                   # Docker build context optimizations
 ├── requirements.txt                # Unified production dependencies
+├── ARCHITECTURE.md                 # 2-3 page system design & engineering strategy (Phase 5)
+├── AI_COLLABORATION.md             # AI engineering verification & "Where the AI was wrong" log
 └── README.md                       # System documentation
 ```
 
