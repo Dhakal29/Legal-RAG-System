@@ -103,7 +103,7 @@ def health_check():
     return {
         "status": "healthy",
         "total_indexed_chunks": len(vector_store.chunks),
-        "embedding_mode": "Gemini (text-embedding-004)" if vector_store.gemini_configured else "sentence-transformers (multilingual-MiniLM)"
+        "embedding_mode": "Gemini (gemini-embedding-001)" if vector_store.gemini_configured else "Gemini (waiting for GEMINI_API_KEY)"
     }
 
 

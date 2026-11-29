@@ -1,9 +1,8 @@
 """
 Vector Store and Embedding Engine
 ===================================
-Embeds legal chunks into dense vectors using either:
-1. Google Gemini Embeddings (models/text-embedding-004) if API key is present.
-2. Lightweight local Multilingual MiniLM / sentence-transformers fallback.
+Embeds legal chunks into dense vectors using Google Gemini Embeddings
+(models/gemini-embedding-001) directly.
 
 Persists embeddings and metadata into local disk-backed index (data/vector_store/).
 """
@@ -16,16 +15,16 @@ from typing import List, Dict, Any, Optional, Tuple
 import numpy as np
 
 import google.generativeai as genai
-from sentence_transformers import SentenceTransformer
-
 from rag.chunk_models import LegalChunk
 
 VECTOR_DIR = Path(__file__).parent.parent / "data" / "vector_store"
+PRIMARY_EMBEDDING_MODEL = "models/gemini-embedding-001"
 
 
 class LegalVectorStore:
     """
-    Manages vector embeddings and metadata index for Nepali legal chunks.
+    Manages vector embeddings and metadata index for Nepali legal chunks
+    using Google Gemini gemini-embedding-001.
     """
 
     def __init__(self, storage_dir: Path = VECTOR_DIR):
@@ -34,52 +33,75 @@ class LegalVectorStore:
         self.chunks_path = self.storage_dir / "legal_chunks.json"
         self.vectors_path = self.storage_dir / "embeddings.npy"
 
-        self.api_key = os.environ.get("GEMINI_API_KEY")
-        self.gemini_configured = False
+        self.api_key = self._resolve_api_key()
         if self.api_key:
-            try:
-                genai.configure(api_key=self.api_key)
-                self.gemini_configured = True
-            except Exception as e:
-                print(f"[vector-store] Gemini configure failed: {e}")
+            genai.configure(api_key=self.api_key)
+            self.gemini_configured = True
+        else:
+            self.gemini_configured = False
 
-        # Local fallback model (paraphrase-multilingual-MiniLM-L12-v2 or similar)
-        self._local_model = None
         self.chunks: List[LegalChunk] = []
         self.embeddings: Optional[np.ndarray] = None
         self.load_index()
 
-    def get_embedding(self, text: str) -> List[float]:
-        """Generates embedding for a single query or text snippet."""
-        clean_text = text[:2000].replace("\n", " ").strip()
-        if self.gemini_configured:
+    def _resolve_api_key(self) -> Optional[str]:
+        """Resolves Gemini API key from environment or local .env file."""
+        key = os.environ.get("GEMINI_API_KEY")
+        if key:
+            return key
+        env_path = Path(__file__).parent.parent / ".env"
+        if env_path.exists():
+            for line in env_path.read_text(encoding="utf-8").splitlines():
+                if line.startswith("GEMINI_API_KEY="):
+                    return line.split("=", 1)[1].strip("\"'")
+        return None
+
+    def get_embedding(self, text: str, task_type: str = "retrieval_query", max_retries: int = 5) -> List[float]:
+        """Generates embedding for text using Gemini gemini-embedding-001 with exponential backoff."""
+        clean_text = text[:1500].replace("\n", " ").strip()
+        if not clean_text:
+            return [0.0] * 3072
+
+        if not self.gemini_configured:
+            api_key = self._resolve_api_key()
+            if api_key:
+                genai.configure(api_key=api_key)
+                self.gemini_configured = True
+                self.api_key = api_key
+            else:
+                raise ValueError(
+                    "GEMINI_API_KEY is not set. Please set GEMINI_API_KEY to generate embeddings."
+                )
+
+        wait_seconds = 5.0
+        for attempt in range(max_retries):
             try:
                 result = genai.embed_content(
-                    model="models/text-embedding-004",
+                    model=PRIMARY_EMBEDDING_MODEL,
                     content=clean_text,
-                    task_type="retrieval_query"
+                    task_type=task_type
                 )
                 return result["embedding"]
             except Exception as e:
-                # Quota or rate limit fallback
-                pass
-
-        # Local sentence-transformers fallback
-        if self._local_model is None:
-            self._local_model = SentenceTransformer("paraphrase-multilingual-MiniLM-L12-v2")
-        vec = self._local_model.encode(clean_text)
-        return vec.tolist()
+                err_str = str(e)
+                if ("429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "ResourceExhausted" in err_str) and attempt < max_retries - 1:
+                    # Parse retry delay or use exponential backoff
+                    print(f"  [gemini-rate-limit] 429 quota pause on attempt {attempt+1}/{max_retries}. Waiting {wait_seconds:.1f}s...")
+                    time.sleep(wait_seconds)
+                    wait_seconds = min(wait_seconds * 2.0, 45.0)
+                else:
+                    raise e
 
     def embed_and_index_chunks(self, chunks: List[LegalChunk]):
-        """Embeds all chunks and saves index to disk."""
-        print(f"[vector-store] Indexing {len(chunks)} legal chunks...")
+        """Embeds all chunks using Gemini and saves index to disk."""
+        print(f"[vector-store] Indexing {len(chunks)} legal chunks via Gemini {PRIMARY_EMBEDDING_MODEL}...")
         vectors = []
         for idx, chunk in enumerate(chunks, 1):
-            embed = self.get_embedding(chunk.content)
+            embed = self.get_embedding(chunk.content, task_type="retrieval_document")
             chunk.embedding = embed
             vectors.append(embed)
-            if idx % 10 == 0:
-                print(f"  -> Embedded {idx}/{len(chunks)} chunks...")
+            print(f"  -> Embedded {idx}/{len(chunks)} chunks...")
+            time.sleep(1.2)  # Respect free tier 30k tokens/min rate limits
 
         self.chunks = chunks
         self.embeddings = np.array(vectors, dtype=np.float32)
@@ -111,7 +133,7 @@ class LegalVectorStore:
         if not self.chunks or self.embeddings is None:
             return []
 
-        query_vec = np.array(self.get_embedding(query), dtype=np.float32)
+        query_vec = np.array(self.get_embedding(query, task_type="retrieval_query"), dtype=np.float32)
         q_norm = np.linalg.norm(query_vec)
         if q_norm > 0:
             query_vec = query_vec / q_norm
